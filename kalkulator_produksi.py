@@ -100,33 +100,62 @@ def tampilkan(A, b, nama):
     return x
 
 st.set_page_config(page_title="DapurMatriks", page_icon="🥐", layout="centered")
-st.title("🥐 DapurMatriks")
-st.caption("Perencana produksi dan kalkulator matriks: determinan, invers, aturan Cramer")
+st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;700&display=swap');
+html, body, p, label {font-family:'Nunito',sans-serif}
+h1, h2, h3 {font-family:'Baloo 2',sans-serif !important}
+.papan {background:#22443A;border:10px solid #A8682A;border-radius:14px;padding:18px 24px;margin-bottom:16px}
+.papan h1 {color:#FFF8E7;margin:0;padding:0}
+.papan p {color:#F6D58E;margin:0;font-size:1.05rem}
+[data-testid="stMetric"] {background:#FFF;border:2px solid #F2B33D;border-radius:14px;padding:12px;text-align:center}
+</style>
+<div class="papan"><h1>🥐 DapurMatriks</h1>
+<p>Mau bikin berapa hari ini? Isi stok bahan, kami hitungkan.</p></div>""", unsafe_allow_html=True)
 menu = st.sidebar.radio("Menu", ["🏭 Studi kasus produksi", "🧮 Kalkulator matriks", "✅ Pengujian"])
-n = 3 if menu.startswith("✅") else st.sidebar.radio("Ukuran", [3, 2], format_func=lambda v: f"{v}×{v}")
+n = 3 if menu.startswith("✅") else st.sidebar.radio("Jumlah produk / ukuran", [3, 2], format_func=lambda v: f"{v}×{v}")
+
+def isi_stok(n, nilai):
+    for i, v in enumerate(nilai):
+        st.session_state[f"s{n}{i}"] = float(v)
 
 if menu.startswith("🏭"):
     produk = ["Roti", "Donat", "Kue"][:n]
+    ikon = ["🍞", "🍩", "🍰"][:n]
     bahan = ["Tepung", "Gula", "Telur"][:n]
     R = [[2, 1, 3], [1, 2, 1], [3, 1, 2]] if n == 3 else [[2, 1], [1, 3]]
     S = [100, 90, 110] if n == 3 else [50, 75]
-    st.write("Berapa tiap produk harus dibuat agar persediaan bahan habis persis?")
-    st.markdown("**Kebutuhan bahan per 1 produk**")
-    A = input_grid(f"r{n}", produk, bahan, R)
-    st.markdown("**Persediaan bahan**")
-    b = [r[0] for r in input_grid(f"s{n}", ["Jumlah"], bahan, [[v] for v in S])]
+    with st.expander("❓ Cara pakai"):
+        st.markdown("1. Isi stok bahan yang kamu punya.\n2. Lihat jumlah yang harus dibuat.\n3. Buka cara menghitung kalau ingin tahu prosesnya.")
+    st.subheader("Stok bahan hari ini")
+    if f"s{n}0" not in st.session_state:
+        isi_stok(n, S)
+    k1, k2 = st.columns(2)
+    k1.button("Pakai stok contoh", on_click=isi_stok, args=(n, S), width="stretch")
+    k2.button("Coba tambah 8 tepung", on_click=isi_stok, args=(n, [S[0] + 8] + S[1:]), width="stretch")
+    b = [Fraction(str(kol.number_input(f"{t} (takaran)", min_value=0.0, step=1.0, key=f"s{n}{i}")))
+         for i, (kol, t) in enumerate(zip(st.columns(n), bahan))]
+    with st.expander("📖 Buku resep: bahan untuk 1 produk (bisa diubah)"):
+        A = input_grid(f"r{n}", produk, bahan, R)
+    if any(v < 0 for r in A for v in r):
+        st.error("Isi resep dengan angka 0 atau lebih."); st.stop()
     x, _ = cramer(A, b)
-    if any(v < 0 for r in A for v in r) or any(v < 0 for v in b):
-        st.error("Kebutuhan dan persediaan tidak boleh negatif."); st.stop()
-    if x is not None and all(v >= 0 for v in x):
-        for kol, p, v in zip(st.columns(n), produk, x):
-            kol.metric(p, str(v))
-        st.bar_chart(pd.DataFrame({"Jumlah": [float(v) for v in x]}, index=produk))
+    st.subheader("Yang harus dibuat")
+    if x is None:
+        st.error("Resep ini tidak bisa dihitung (det = 0). Ubah salah satu resep di buku resep.")
+    elif any(v < 0 for v in x):
+        st.warning("Stok ini tidak bisa dihabiskan persis (hasil negatif). Coba seimbangkan jumlah bahannya.")
+    else:
+        for kol, e, p, v in zip(st.columns(n), ikon, produk, x):
+            kol.metric(f"{e} {p}", str(v))
         if any(v.denominator != 1 for v in x):
-            st.warning("Hasil pecahan: persediaan tidak habis persis jika dibulatkan.")
-    elif x is not None:
-        st.warning("Ada hasil negatif: persediaan ini tidak bisa dihabiskan persis.")
-    tampilkan(A, b, produk)
+            st.warning("Ada hasil pecahan. Jika dibulatkan, stok tidak habis persis.")
+        else:
+            st.success("Semua stok habis terpakai.")
+        st.bar_chart(pd.DataFrame({"Jumlah": [float(v) for v in x]}, index=produk), color="#8A4B14")
+        tabel = pd.DataFrame({"Produk": produk, "Jumlah": [str(v) for v in x]})
+        st.download_button("⬇️ Unduh rencana produksi", tabel.to_csv(index=False), "rencana_produksi.csv", "text/csv")
+    with st.expander("🔍 Lihat cara menghitung"):
+        tampilkan(A, b, produk)
 elif menu.startswith("🧮"):
     idx = [f"B{i+1}" for i in range(n)]
     st.markdown("**Matriks A**")
